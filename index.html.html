@@ -1,0 +1,1104 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>MuscleSmart Prototype v3 (Remember + Auto Plan)</title>
+<style>
+  :root { --bg:#0f1115; --card:#1b1f2a; --muted:#a9b1c6; --accent:#28a745; --warn:#ffb020; --bad:#ff4d4f; --blue:#3b82f6; }
+  body { font-family: Arial, sans-serif; margin: 20px; background: var(--bg); color: #fff; }
+  h1 { margin: 0 0 10px; }
+  h2,h3 { margin: 0; }
+  .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
+  .card { background: var(--card); padding: 14px; margin: 12px 0; border-radius: 10px; }
+  label { color: var(--muted); margin-right: 6px; }
+  select, input { padding: 6px 8px; border-radius: 8px; border: 1px solid #2c3242; background:#0e1220; color:#fff; }
+  input[type="number"] { width: 92px; }
+  button { padding: 10px 12px; border-radius: 10px; border: none; background: var(--accent); color: #fff; cursor: pointer; }
+  button.secondary { background:#2a3350; }
+  button.danger { background: var(--bad); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  .small { font-size: 12px; color: var(--muted); }
+  .pill { display:inline-block; padding: 4px 8px; border-radius: 999px; background:#2a3350; margin-right:6px; font-size:12px; color:#e7ecff; }
+  .divider { height:1px; background:#2c3242; margin: 10px 0; }
+  .grid { display:grid; grid-template-columns: 1fr; gap:10px; }
+  .setRow { display:grid; grid-template-columns: 60px 110px 90px 90px 1fr; gap:8px; align-items:center; margin: 8px 0; }
+  .hint { color:#dbe4ff; }
+  .bad { color: var(--bad); }
+  .warn { color: var(--warn); }
+  .ok { color: #8ce99a; }
+  .kpi { font-size:14px; color:#e7ecff; }
+  .bar { height:8px; background:#2c3242; border-radius:99px; overflow:hidden; }
+  .bar > div { height:8px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; }
+</style>
+</head>
+<body>
+
+<h1>MuscleSmart Prototype v3</h1>
+<div class="small">Remembers your best/last weights + auto-suggests today’s workout + full daily plan generation.</div>
+
+<div class="card">
+  <div class="row">
+    <div>
+      <label id="lblLang">Language</label>
+      <select id="language" onchange="saveSettings(); refreshUI();">
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
+    </div>
+
+    <div>
+      <label id="lblEquip">Equipment</label>
+      <select id="equipment" onchange="saveSettings(); buildTodayPlan(true);">
+        <option value="full">Full Gym</option>
+        <option value="dumbbell">Dumbbells Only</option>
+        <option value="bodyweight">Bodyweight</option>
+      </select>
+    </div>
+
+    <div>
+      <label id="lblStyle">Workout Style</label>
+      <select id="style" onchange="saveSettings(); buildTodayPlan(true);">
+        <option value="bodybuilding">Bodybuilding</option>
+        <option value="strength">Strength</option>
+        <option value="hybrid">Hybrid</option>
+        <option value="fat_loss">Fat loss + weights</option>
+      </select>
+    </div>
+
+    <div>
+      <label id="lblDays">Days/Week</label>
+      <select id="daysPerWeek" onchange="saveSettings(); buildTodayPlan(true);">
+        <option value="3">3</option>
+        <option value="4">4</option>
+        <option value="5" selected>5</option>
+        <option value="6">6</option>
+      </select>
+    </div>
+
+    <button onclick="buildTodayPlan(true)" id="btnBuild">Build Today’s Plan</button>
+    <button class="secondary" onclick="simulateNextDay()" id="btnNextDay">Simulate Next Day</button>
+  </div>
+
+  <div class="divider"></div>
+
+  <div class="row" style="justify-content:space-between;">
+    <div>
+      <div class="kpi"><b id="todayTitle">Today</b>: <span id="todayLabel"></span></div>
+      <div class="small"><span id="splitLabel"></span> • <span id="weekLabel"></span></div>
+    </div>
+    <div class="row">
+      <button onclick="startTodayWorkout()" id="btnStart">Start Workout</button>
+      <button class="secondary" onclick="rebuildTodayWorkout()" id="btnRebuild">Rebuild Workout</button>
+    </div>
+  </div>
+
+  <div class="small" id="todayReason" style="margin-top:8px;"></div>
+</div>
+
+<div id="workoutArea"></div>
+
+<div class="card">
+  <div class="row" style="justify-content:space-between;">
+    <h3 id="fatigueTitle">Fatigue + Readiness</h3>
+    <div class="row">
+      <button class="secondary" onclick="recover(24)" id="btnRecover24">Recover 24h</button>
+      <button class="secondary" onclick="recover(48)" id="btnRecover48">Recover 48h</button>
+      <button class="danger" onclick="resetAll()" id="btnReset">Reset All Data</button>
+    </div>
+  </div>
+  <div class="divider"></div>
+  <div id="fatigueDisplay" class="small"></div>
+</div>
+
+<div class="card">
+  <h3 style="margin-bottom:8px;" id="volumeTitle">Weekly Volume Targets</h3>
+  <div class="small" id="volumeDisplay"></div>
+</div>
+
+<script>
+// =====================================================
+//  Localization
+// =====================================================
+const t = {
+  en: {
+    Language: "Language",
+    Equipment: "Equipment",
+    WorkoutStyle: "Workout Style",
+    DaysWeek: "Days/Week",
+    BuildToday: "Build Today’s Plan",
+    NextDay: "Simulate Next Day",
+    Today: "Today",
+    Split: "Split",
+    Week: "Week",
+    Start: "Start Workout",
+    Rebuild: "Rebuild Workout",
+    Fatigue: "Fatigue + Readiness",
+    Recover24: "Recover 24h",
+    Recover48: "Recover 48h",
+    ResetAll: "Reset All Data",
+    WeeklyVolume: "Weekly Volume Targets",
+    LogExercise: "Log Exercise",
+    AddSet: "Add Set",
+    Remove: "Remove",
+    Set: "Set",
+    Weight: "Weight",
+    Reps: "Reps",
+    RIR: "RIR",
+    Suggestion: "Coach suggestion",
+    Units: "lb",
+    Ready: "ready",
+    Moderate: "moderate",
+    NotReady: "not ready",
+    ExplainCoach: "Coach adjusts suggested weights using performance (reps + RIR) and fatigue.",
+    NotEnoughEquipment: "Not enough equipment matches. Try Full Gym or Dumbbells Only.",
+    Applied: "Applied suggestion:",
+    Why: "Why this workout:",
+    Rule1: "Targets muscles that are ready (higher readiness).",
+    Rule2: "Prioritizes muscles behind weekly volume targets.",
+    Rule3: "Avoids very fatigued muscles when possible."
+  },
+  es: {
+    Language: "Idioma",
+    Equipment: "Equipo",
+    WorkoutStyle: "Estilo de rutina",
+    DaysWeek: "Días/semana",
+    BuildToday: "Crear plan de hoy",
+    NextDay: "Simular día siguiente",
+    Today: "Hoy",
+    Split: "División",
+    Week: "Semana",
+    Start: "Iniciar rutina",
+    Rebuild: "Rehacer rutina",
+    Fatigue: "Fatiga + Listo",
+    Recover24: "Recuperar 24h",
+    Recover48: "Recuperar 48h",
+    ResetAll: "Reiniciar todo",
+    WeeklyVolume: "Objetivos de volumen semanal",
+    LogExercise: "Guardar ejercicio",
+    AddSet: "Agregar serie",
+    Remove: "Quitar",
+    Set: "Serie",
+    Weight: "Peso",
+    Reps: "Reps",
+    RIR: "RIR",
+    Suggestion: "Sugerencia del coach",
+    Units: "lb",
+    Ready: "listo",
+    Moderate: "moderado",
+    NotReady: "no listo",
+    ExplainCoach: "El coach ajusta el peso sugerido usando rendimiento (reps + RIR) y fatiga.",
+    NotEnoughEquipment: "No hay suficientes ejercicios para ese equipo. Prueba Full Gym o Dumbbells Only.",
+    Applied: "Aplicado:",
+    Why: "Por qué esta rutina:",
+    Rule1: "Enfoca músculos listos (más readiness).",
+    Rule2: "Prioriza músculos atrasados en volumen semanal.",
+    Rule3: "Evita músculos con mucha fatiga cuando se puede."
+  }
+};
+function L(key){
+  const lang = document.getElementById("language").value || "en";
+  return (t[lang] && t[lang][key]) ? t[lang][key] : key;
+}
+
+// =====================================================
+//  Keys & Data
+// =====================================================
+const muscleKeys = ["chest","back","quads","hamstrings","glutes","shoulders","biceps","triceps","core"];
+
+const exercises = [
+  // Chest
+  { id:"bench", name:{en:"Bench Press", es:"Press de banca"}, equipment:["full"], muscles:{chest:1.0,triceps:0.6,shoulders:0.5}, pattern:"horizontal_push", type:"push" },
+  { id:"db_press", name:{en:"Dumbbell Press", es:"Press con mancuernas"}, equipment:["full","dumbbell"], muscles:{chest:1.0,triceps:0.55,shoulders:0.55}, pattern:"horizontal_push", type:"push" },
+  { id:"pushup", name:{en:"Push-up", es:"Lagartijas"}, equipment:["full","dumbbell","bodyweight"], muscles:{chest:1.0,triceps:0.5,shoulders:0.4}, pattern:"horizontal_push", type:"push" },
+  { id:"incline_db", name:{en:"Incline DB Press", es:"Press inclinado con mancuernas"}, equipment:["full","dumbbell"], muscles:{chest:0.9,shoulders:0.7,triceps:0.55}, pattern:"incline_push", type:"push" },
+
+  // Back
+  { id:"pullup", name:{en:"Pull-up", es:"Dominadas"}, equipment:["full","bodyweight"], muscles:{back:1.0,biceps:0.6,core:0.2}, pattern:"vertical_pull", type:"pull" },
+  { id:"db_row", name:{en:"Dumbbell Row", es:"Remo con mancuerna"}, equipment:["full","dumbbell"], muscles:{back:1.0,biceps:0.5,core:0.2}, pattern:"horizontal_pull", type:"pull" },
+  { id:"lat_pulldown", name:{en:"Lat Pulldown", es:"Jalón al pecho"}, equipment:["full"], muscles:{back:1.0,biceps:0.5}, pattern:"vertical_pull", type:"pull" },
+
+  // Legs
+  { id:"squat", name:{en:"Barbell Squat", es:"Sentadilla con barra"}, equipment:["full"], muscles:{quads:1.0,glutes:0.7,core:0.3}, pattern:"squat", type:"legs" },
+  { id:"goblet", name:{en:"Goblet Squat", es:"Sentadilla goblet"}, equipment:["full","dumbbell"], muscles:{quads:1.0,glutes:0.6,core:0.2}, pattern:"squat", type:"legs" },
+  { id:"lunges", name:{en:"Lunges", es:"Desplantes"}, equipment:["full","dumbbell","bodyweight"], muscles:{quads:0.9,glutes:0.7,core:0.2}, pattern:"lunge", type:"legs" },
+  { id:"rdl", name:{en:"Romanian Deadlift", es:"Peso muerto rumano"}, equipment:["full","dumbbell"], muscles:{hamstrings:1.0,glutes:0.7,back:0.25}, pattern:"hinge", type:"legs" },
+  { id:"hip_thrust", name:{en:"Hip Thrust", es:"Hip thrust"}, equipment:["full","dumbbell"], muscles:{glutes:1.0,hamstrings:0.4,core:0.15}, pattern:"glute", type:"legs" },
+
+  // Shoulders
+  { id:"ohp", name:{en:"Overhead Press", es:"Press militar"}, equipment:["full","dumbbell"], muscles:{shoulders:1.0,triceps:0.6,core:0.2}, pattern:"vertical_push", type:"push" },
+  { id:"lateral_raise", name:{en:"Lateral Raise", es:"Elevación lateral"}, equipment:["full","dumbbell"], muscles:{shoulders:1.0}, pattern:"isolation", type:"push" },
+
+  // Arms
+  { id:"curl", name:{en:"Biceps Curl", es:"Curl de bíceps"}, equipment:["full","dumbbell"], muscles:{biceps:1.0}, pattern:"isolation", type:"pull" },
+  { id:"tricep_pushdown", name:{en:"Triceps Pushdown", es:"Extensión de tríceps en polea"}, equipment:["full"], muscles:{triceps:1.0}, pattern:"isolation", type:"push" },
+
+  // Core
+  { id:"plank", name:{en:"Plank", es:"Plancha"}, equipment:["full","dumbbell","bodyweight"], muscles:{core:1.0,glutes:0.25,shoulders:0.2}, pattern:"core", type:"core" },
+  { id:"dead_bug", name:{en:"Dead Bug", es:"Bicho muerto"}, equipment:["bodyweight","full","dumbbell"], muscles:{core:1.0}, pattern:"core", type:"core" },
+];
+
+// =====================================================
+//  Storage
+// =====================================================
+const STORAGE_KEY = "musclesmart_v3";
+
+function defaultState(){
+  const fatigue = {}; muscleKeys.forEach(m=>fatigue[m]=0);
+  return {
+    settings: { language:"en", equipment:"full", style:"hybrid", daysPerWeek:5 },
+    fatigue,
+    // weights[exerciseId] = { lastWeight, bestWeight, bestReps, bestRIR, updatedAt }
+    weights: {},
+    // weekVolume: { weekId, volume: {muscle: setsEquivalent}, updatedAt }
+    weekVolume: { weekId: currentWeekId(), volume: initZeroMap(), updatedAt: Date.now() },
+    // day offset for testing
+    dayOffset: 0,
+    // todayPlan cached
+    todayPlan: null
+  };
+}
+function loadState(){
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(!raw) return defaultState();
+  try {
+    const s = JSON.parse(raw);
+    // migrate basics
+    if(!s.settings) s.settings = defaultState().settings;
+    if(!s.fatigue) s.fatigue = defaultState().fatigue;
+    if(!s.weights) s.weights = {};
+    if(!s.weekVolume) s.weekVolume = defaultState().weekVolume;
+    if(s.dayOffset == null) s.dayOffset = 0;
+    if(!s.todayPlan) s.todayPlan = null;
+    return s;
+  } catch {
+    return defaultState();
+  }
+}
+function saveState(){
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function initZeroMap(){
+  const m = {}; muscleKeys.forEach(k=>m[k]=0);
+  return m;
+}
+
+let state = loadState();
+
+// =====================================================
+//  Date helpers
+// =====================================================
+function todayDate(){
+  const d = new Date();
+  d.setDate(d.getDate() + (state.dayOffset || 0));
+  return d;
+}
+function yyyyMmDd(d){
+  return d.toISOString().slice(0,10);
+}
+function currentWeekId(){
+  // ISO-like week id: year-weekNumber (simple)
+  const d = new Date();
+  const onejan = new Date(d.getFullYear(),0,1);
+  const day = Math.floor((d - onejan) / 86400000) + 1;
+  const week = Math.ceil(day/7);
+  return `${d.getFullYear()}-W${week}`;
+}
+
+// =====================================================
+//  Readiness
+// =====================================================
+function readinessForMuscle(m){
+  return Math.max(0, Math.min(100, 100 - (state.fatigue[m] || 0)));
+}
+function readinessLabel(score){
+  if(score >= 70) return {text:L("Ready"), cls:"ok"};
+  if(score >= 45) return {text:L("Moderate"), cls:"warn"};
+  return {text:L("NotReady"), cls:"bad"};
+}
+
+// =====================================================
+//  Weekly volume targets (simple)
+// =====================================================
+function volumeTargets(style, daysPerWeek){
+  // sets/week per muscle (rough)
+  // Increase for bodybuilding, reduce for strength, moderate for hybrid/fat_loss
+  const base = {
+    bodybuilding: 14,
+    hybrid: 12,
+    fat_loss: 10,
+    strength: 8
+  }[style] || 12;
+
+  // Days/week scales slightly
+  const scale = (daysPerWeek >= 6) ? 1.1 : (daysPerWeek <= 3) ? 0.9 : 1.0;
+
+  const targets = initZeroMap();
+  // prioritize big groups a bit
+  targets.chest = Math.round(base * scale);
+  targets.back = Math.round(base * scale);
+  targets.quads = Math.round(base * scale);
+  targets.hamstrings = Math.round(base * scale * 0.85);
+  targets.glutes = Math.round(base * scale * 0.9);
+  targets.shoulders = Math.round(base * scale * 0.75);
+  targets.biceps = Math.round(base * scale * 0.6);
+  targets.triceps = Math.round(base * scale * 0.6);
+  targets.core = Math.round(base * scale * 0.6);
+  return targets;
+}
+
+function ensureWeek(){
+  const wid = currentWeekId();
+  if(state.weekVolume.weekId !== wid){
+    state.weekVolume = { weekId: wid, volume: initZeroMap(), updatedAt: Date.now() };
+    saveState();
+  }
+}
+
+// =====================================================
+//  Split logic
+// =====================================================
+function getSplit(days){
+  if(days == 3) return { name:"PPL", sequence:["push","pull","legs"] };
+  if(days == 4) return { name:"Upper/Lower", sequence:["upper","lower","upper","lower"] };
+  if(days == 5) return { name:"UL + PPL", sequence:["upper","lower","push","pull","legs"] };
+  return { name:"PPL x2", sequence:["push","pull","legs","push","pull","legs"] }; // 6
+}
+
+function dayIndexForSequence(seqLen){
+  // use date + offset
+  const d = todayDate();
+  // stable index: day number since epoch mod seqLen
+  const idx = Math.floor(d.getTime() / 86400000) % seqLen;
+  return (idx + seqLen) % seqLen;
+}
+
+// =====================================================
+//  Workout generation
+// =====================================================
+function recommendedSetsReps(style, blockType){
+  // base sets + rep targets by style and blockType
+  if(style === "strength"){
+    return (blockType === "main") ? {sets:4, repsTarget:5} : {sets:3, repsTarget:8};
+  }
+  if(style === "fat_loss"){
+    return (blockType === "main") ? {sets:3, repsTarget:10} : {sets:2, repsTarget:12};
+  }
+  if(style === "hybrid"){
+    return (blockType === "main") ? {sets:4, repsTarget:7} : {sets:3, repsTarget:10};
+  }
+  return (blockType === "main") ? {sets:4, repsTarget:10} : {sets:3, repsTarget:12}; // bodybuilding
+}
+
+function musclesForWorkoutType(type){
+  // target muscles
+  if(type === "push") return ["chest","shoulders","triceps"];
+  if(type === "pull") return ["back","biceps"];
+  if(type === "legs") return ["quads","hamstrings","glutes"];
+  if(type === "upper") return ["chest","back","shoulders","biceps","triceps"];
+  if(type === "lower") return ["quads","hamstrings","glutes","core"];
+  if(type === "core") return ["core"];
+  return ["chest","back","quads","hamstrings","glutes","shoulders","biceps","triceps","core"];
+}
+
+function exerciseMatches(ex, equip, targetMuscles){
+  if(!ex.equipment.includes(equip)) return false;
+  // must hit at least one target muscle
+  return targetMuscles.some(m => (ex.muscles[m] || 0) > 0);
+}
+
+function fatiguePenalty(muscle){
+  const f = state.fatigue[muscle] || 0;
+  if(f >= 75) return 0.85;
+  if(f >= 55) return 0.92;
+  return 1.0;
+}
+
+function scoreWorkoutType(type, targets, weeklyTargets){
+  // Readiness and behind-target volume score
+  let readinessScore = 0;
+  let volumeNeedScore = 0;
+  let penalty = 0;
+
+  targets.forEach(m=>{
+    const r = readinessForMuscle(m);
+    readinessScore += r;
+
+    const done = state.weekVolume.volume[m] || 0;
+    const need = Math.max(0, (weeklyTargets[m]||0) - done);
+    volumeNeedScore += need;
+
+    const f = state.fatigue[m] || 0;
+    if(f > 80) penalty += 40;
+  });
+
+  readinessScore /= Math.max(1, targets.length);
+  // weight the need score down so it doesn't dominate
+  const total = readinessScore + (volumeNeedScore * 2) - penalty;
+  return total;
+}
+
+function pickTodayWorkoutType(sequencePreferred, days, style){
+  ensureWeek();
+  const split = getSplit(days);
+  const idx = dayIndexForSequence(split.sequence.length);
+  const preferred = split.sequence[idx];
+
+  const weeklyTargets = volumeTargets(style, days);
+
+  // If preferred is upper/lower, keep it. Otherwise evaluate PPL candidates.
+  const candidates = (preferred === "upper" || preferred === "lower")
+    ? [preferred]
+    : ["push","pull","legs"];
+
+  // Choose the best candidate score (still uses preferred as tie-break)
+  let best = null;
+  let bestScore = -Infinity;
+  candidates.forEach(c=>{
+    const targets = musclesForWorkoutType(c);
+    const s = scoreWorkoutType(c, targets, weeklyTargets);
+    if(s > bestScore){
+      bestScore = s; best = c;
+    }
+  });
+
+  // Prefer preferred if very close
+  if(best !== preferred){
+    const sBest = bestScore;
+    const sPref = scoreWorkoutType(preferred, musclesForWorkoutType(preferred), weeklyTargets);
+    if((sBest - sPref) < 8) best = preferred;
+  }
+
+  return { type: best, preferred, splitName: split.name, splitSequence: split.sequence, dayIdx: idx, weeklyTargets };
+}
+
+function getStoredStartWeight(exerciseId, repsTarget){
+  const w = state.weights[exerciseId];
+  if(!w) return null;
+  // Use lastWeight as baseline, fallback to bestWeight
+  return (w.lastWeight != null) ? w.lastWeight : (w.bestWeight != null ? w.bestWeight : null);
+}
+
+function defaultStartWeight(ex, equip, targetMuscle){
+  const readiness = readinessForMuscle(targetMuscle);
+  const base = readiness >= 70 ? 100 : readiness >= 45 ? 85 : 70;
+
+  let startWeight = base;
+  if(ex.pattern === "isolation") startWeight = Math.round(base * 0.4);
+  if(equip === "dumbbell") startWeight = Math.round(base * 0.5);
+  if(equip === "bodyweight") startWeight = 0;
+
+  return startWeight;
+}
+
+function makeSets(ex, setsCount, repsTarget, equip, primaryTarget){
+  const stored = getStoredStartWeight(ex.id, repsTarget);
+  const start = (stored != null) ? stored : defaultStartWeight(ex, equip, primaryTarget);
+
+  const sets = [];
+  for(let i=1;i<=setsCount;i++){
+    sets.push({ setIndex:i, weight:start, reps:0, rir:2 });
+  }
+  return sets;
+}
+
+function chooseExercisesForWorkout(workoutType, equip, style, weeklyTargets){
+  const targets = musclesForWorkoutType(workoutType);
+  const prefs = [...targets];
+
+  // For exercise selection: prioritize muscles behind target and ready
+  prefs.sort((a,b)=>{
+    const doneA = state.weekVolume.volume[a]||0, doneB=state.weekVolume.volume[b]||0;
+    const needA = (weeklyTargets[a]||0) - doneA;
+    const needB = (weeklyTargets[b]||0) - doneB;
+    const rA = readinessForMuscle(a), rB = readinessForMuscle(b);
+    return (needB*2 + rB) - (needA*2 + rA);
+  });
+
+  // Candidate exercises that match any target muscle and equipment
+  const pool = exercises.filter(ex => exerciseMatches(ex, equip, targets));
+
+  // Rank exercises for each target muscle: (muscle weight * readiness) and avoid too-fatigued
+  function exScoreFor(ex, muscle){
+    const w = ex.muscles[muscle] || 0;
+    if(w <= 0) return -Infinity;
+    const r = readinessForMuscle(muscle);
+    const f = state.fatigue[muscle] || 0;
+    const penalty = (f > 80) ? 0.4 : (f > 60 ? 0.7 : 1.0);
+    return w * (0.5 + r/100) * penalty;
+  }
+
+  // Build workout blocks (main compounds + accessories)
+  const blocks = [];
+  const isUpper = (workoutType==="upper");
+  const isLower = (workoutType==="lower");
+
+  // Helper: pick best exercise for muscle without duplicates
+  const used = new Set();
+  function pickForMuscle(muscle){
+    let best = null, bestS = -Infinity;
+    pool.forEach(ex=>{
+      if(used.has(ex.id)) return;
+      const s = exScoreFor(ex, muscle);
+      if(s > bestS){ bestS=s; best=ex; }
+    });
+    if(best){ used.add(best.id); }
+    return best;
+  }
+
+  // Determine workout size
+  const size = (style==="strength") ? 5 : (style==="fat_loss" ? 5 : 6);
+
+  // Choose 2-3 main target muscles (from prefs), then fill with supporting
+  const mainTargets = prefs.slice(0, Math.min(3, prefs.length));
+
+  // Add main blocks
+  mainTargets.forEach((m)=>{
+    const ex = pickForMuscle(m);
+    if(ex){
+      const rs = recommendedSetsReps(style, "main");
+      blocks.push({ exerciseId: ex.id, primaryTarget: m, repsTarget: rs.repsTarget, setsCount: rs.sets, blockType:"main" });
+    }
+  });
+
+  // Fill remaining with accessories that support workout type
+  while(blocks.length < size){
+    // pick next best muscle from targets, biased to those still behind target
+    let bestMuscle = null;
+    let bestNeed = -Infinity;
+    targets.forEach(m=>{
+      const done = state.weekVolume.volume[m]||0;
+      const need = (weeklyTargets[m]||0) - done;
+      const r = readinessForMuscle(m);
+      const score = need*2 + r;
+      if(score > bestNeed){ bestNeed = score; bestMuscle = m; }
+    });
+    const ex = pickForMuscle(bestMuscle || targets[0]);
+    if(!ex) break;
+    const rs = recommendedSetsReps(style, "accessory");
+    blocks.push({ exerciseId: ex.id, primaryTarget: bestMuscle || targets[0], repsTarget: rs.repsTarget, setsCount: rs.sets, blockType:"accessory" });
+  }
+
+  return blocks;
+}
+
+// =====================================================
+//  Coach logic (weight suggestions + learning)
+// =====================================================
+function effortMultiplierFromRIR(rir){
+  if(rir <= 1) return 1.25;
+  if(rir <= 3) return 1.0;
+  return 0.7;
+}
+
+function suggestWeightChange(currentWeight, reps, rir, repsTarget){
+  let delta = 0;
+  if(reps === 0) return 0;
+
+  if(reps >= repsTarget && rir >= 2) delta = +5;
+  if(reps >= repsTarget + 2 && rir >= 3) delta = +10;
+
+  if(reps < repsTarget) delta = -5;
+  if(rir <= 1 && reps <= repsTarget) delta = -5;
+
+  if(currentWeight === 0) return 0;
+  return delta;
+}
+
+function applyLearning(exId, weight, reps, rir, repsTarget){
+  // store lastWeight always if meaningful
+  if(reps <= 0) return;
+
+  const now = Date.now();
+  const prev = state.weights[exId] || {};
+  const lastWeight = weight;
+
+  // Define "best" as: reps >= target and RIR >= 1 (solid set)
+  let bestWeight = prev.bestWeight ?? null;
+  let bestReps = prev.bestReps ?? null;
+  let bestRIR = prev.bestRIR ?? null;
+
+  const qualifies = (reps >= repsTarget && rir >= 1);
+  if(qualifies){
+    // if heavier than previous best, update
+    if(bestWeight == null || weight > bestWeight){
+      bestWeight = weight;
+      bestReps = reps;
+      bestRIR = rir;
+    }
+  }
+
+  state.weights[exId] = { lastWeight, bestWeight, bestReps, bestRIR, updatedAt: now };
+}
+
+// =====================================================
+//  Fatigue update and weekly volume tracking
+// =====================================================
+function clamp(x,a,b){ return Math.max(a, Math.min(b, x)); }
+
+function logExerciseToFatigue(ex, sets){
+  // stimulus accumulation per muscle
+  const stim = initZeroMap();
+  sets.forEach(s=>{
+    if(!s.reps || s.reps<=0) return;
+    const base = 1.0;
+    const em = effortMultiplierFromRIR(s.rir);
+    const setStimulus = base * em;
+
+    Object.keys(ex.muscles).forEach(m=>{
+      stim[m] += setStimulus * (ex.muscles[m] || 0);
+    });
+  });
+
+  // fatigue gain
+  const gainFactor = 6.0;
+  muscleKeys.forEach(m=>{
+    const add = (stim[m] || 0) * gainFactor;
+    state.fatigue[m] = clamp((state.fatigue[m]||0) + add, 0, 100);
+  });
+
+  // weekly volume (very simple): count each completed set toward muscles weighted
+  ensureWeek();
+  sets.forEach(s=>{
+    if(!s.reps || s.reps<=0) return;
+    Object.keys(ex.muscles).forEach(m=>{
+      const w = ex.muscles[m] || 0;
+      // count as "set equivalents"
+      state.weekVolume.volume[m] = (state.weekVolume.volume[m]||0) + (w * 1.0);
+    });
+  });
+
+  state.weekVolume.updatedAt = Date.now();
+}
+
+// =====================================================
+//  Recovery simulation
+// =====================================================
+function recover(hours){
+  const k = {
+    chest: 0.025, back: 0.025,
+    quads: 0.02, glutes: 0.02, hamstrings: 0.025,
+    shoulders: 0.03, biceps: 0.03, triceps: 0.03,
+    core: 0.03
+  };
+  muscleKeys.forEach(m=>{
+    const rate = k[m] || 0.025;
+    state.fatigue[m] = state.fatigue[m] * Math.exp(-rate * hours);
+    state.fatigue[m] = clamp(state.fatigue[m], 0, 100);
+  });
+  saveState();
+  renderAll();
+}
+
+// =====================================================
+//  Build Today Plan (auto)
+// =====================================================
+function buildTodayPlan(forceRebuild=false){
+  ensureWeek();
+
+  const equip = document.getElementById("equipment").value;
+  const style = document.getElementById("style").value;
+  const days = Number(document.getElementById("daysPerWeek").value);
+
+  const pick = pickTodayWorkoutType(null, days, style);
+
+  // Cache plan by date unless forced rebuild
+  const d = todayDate();
+  const dateKey = yyyyMmDd(d);
+
+  if(!forceRebuild && state.todayPlan && state.todayPlan.dateKey === dateKey){
+    renderAll();
+    return;
+  }
+
+  const blocks = chooseExercisesForWorkout(pick.type, equip, style, pick.weeklyTargets);
+
+  if(blocks.length < 3){
+    alert(L("NotEnoughEquipment"));
+  }
+
+  // Build workout objects with sets, using remembered weights
+  const workout = blocks.map(b=>{
+    const ex = exercises.find(e=>e.id===b.exerciseId);
+    const sets = makeSets(ex, b.setsCount, b.repsTarget, equip, b.primaryTarget);
+    // If fatigue high on primaryTarget, start slightly lower
+    const pen = fatiguePenalty(b.primaryTarget);
+    sets.forEach(s=>{
+      s.weight = Math.round(s.weight * pen);
+    });
+    return {
+      exerciseId: b.exerciseId,
+      primaryTarget: b.primaryTarget,
+      repsTarget: b.repsTarget,
+      sets
+    };
+  });
+
+  state.todayPlan = {
+    dateKey,
+    splitName: pick.splitName,
+    preferred: pick.preferred,
+    selectedType: pick.type,
+    weeklyTargets: pick.weeklyTargets,
+    workout
+  };
+
+  saveState();
+  renderAll();
+}
+
+function rebuildTodayWorkout(){
+  buildTodayPlan(true);
+}
+
+function startTodayWorkout(){
+  // just scroll to workout list
+  document.getElementById("workoutArea").scrollIntoView({behavior:"smooth"});
+}
+
+function simulateNextDay(){
+  state.dayOffset = (state.dayOffset || 0) + 1;
+  state.todayPlan = null; // force new day
+  saveState();
+  buildTodayPlan(true);
+}
+
+// =====================================================
+//  UI Render
+// =====================================================
+function refreshUI(){
+  document.getElementById("lblLang").textContent = L("Language");
+  document.getElementById("lblEquip").textContent = L("Equipment");
+  document.getElementById("lblStyle").textContent = L("WorkoutStyle");
+  document.getElementById("lblDays").textContent = L("DaysWeek");
+  document.getElementById("btnBuild").textContent = L("BuildToday");
+  document.getElementById("btnNextDay").textContent = L("NextDay");
+  document.getElementById("todayTitle").textContent = L("Today");
+  document.getElementById("btnStart").textContent = L("Start");
+  document.getElementById("btnRebuild").textContent = L("Rebuild");
+  document.getElementById("fatigueTitle").textContent = L("Fatigue");
+  document.getElementById("btnRecover24").textContent = L("Recover24");
+  document.getElementById("btnRecover48").textContent = L("Recover48");
+  document.getElementById("btnReset").textContent = L("ResetAll");
+  document.getElementById("volumeTitle").textContent = L("WeeklyVolume");
+}
+
+function renderHeaderInfo(){
+  const d = todayDate();
+  const dateKey = yyyyMmDd(d);
+  const plan = state.todayPlan;
+
+  const days = Number(document.getElementById("daysPerWeek").value);
+  const split = getSplit(days);
+
+  document.getElementById("todayLabel").innerHTML =
+    `<span class="mono">${dateKey}</span> • <b>${plan ? plan.selectedType.toUpperCase() : ""}</b>`;
+
+  document.getElementById("splitLabel").textContent = `${L("Split")}: ${split.name}`;
+  document.getElementById("weekLabel").textContent = `${L("Week")}: ${state.weekVolume.weekId}`;
+
+  // Reason explanation
+  if(plan){
+    const lines = [
+      `<b>${L("Why")}</b>`,
+      `• ${L("Rule1")}`,
+      `• ${L("Rule2")}`,
+      `• ${L("Rule3")}`,
+      `<span class="small">${L("ExplainCoach")}</span>`
+    ];
+    document.getElementById("todayReason").innerHTML = lines.join("<br>");
+  } else {
+    document.getElementById("todayReason").innerHTML = "";
+  }
+}
+
+function renderWorkout(){
+  const lang = document.getElementById("language").value;
+  const workoutArea = document.getElementById("workoutArea");
+  workoutArea.innerHTML = "";
+
+  const plan = state.todayPlan;
+  if(!plan || !plan.workout || plan.workout.length === 0) return;
+
+  plan.workout.forEach((w, idx) => {
+    const ex = exercises.find(e=>e.id===w.exerciseId);
+    const card = document.createElement("div");
+    card.className = "card";
+
+    // muscle readiness tag
+    const r = readinessForMuscle(w.primaryTarget);
+    const lbl = readinessLabel(r);
+
+    // remembered weights
+    const mem = state.weights[w.exerciseId] || null;
+    const memHtml = mem
+      ? `<div class="small">Memory: last=<b>${mem.lastWeight ?? "-"}</b>${L("Units")} • best=<b>${mem.bestWeight ?? "-"}</b>${L("Units")}</div>`
+      : `<div class="small">Memory: (none yet)</div>`;
+
+    card.innerHTML = `
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <h3>${ex ? ex.name[lang] : w.exerciseId}</h3>
+          <div class="small">Primary: <b>${w.primaryTarget}</b> • Target reps: <b>${w.repsTarget}</b> • Readiness: <span class="${lbl.cls}"><b>${Math.round(r)}%</b> (${lbl.text})</span></div>
+          ${memHtml}
+        </div>
+        <div class="row">
+          <button class="secondary" onclick="addSet(${idx})">${L("AddSet")}</button>
+          <button onclick="logExercise(${idx})">${L("LogExercise")}</button>
+        </div>
+      </div>
+
+      <div class="divider"></div>
+      <div id="sets_${idx}" class="grid"></div>
+      <div class="small" id="coach_${idx}" style="margin-top:10px; color:#dbe4ff;"></div>
+    `;
+
+    workoutArea.appendChild(card);
+    renderSets(idx);
+    updateCoach(idx);
+  });
+}
+
+function renderSets(workoutIndex){
+  const plan = state.todayPlan;
+  const w = plan.workout[workoutIndex];
+  const ex = exercises.find(e=>e.id===w.exerciseId);
+  const setsDiv = document.getElementById(`sets_${workoutIndex}`);
+  setsDiv.innerHTML = "";
+
+  w.sets.forEach((s, si) => {
+    const row = document.createElement("div");
+    row.className = "setRow";
+    row.innerHTML = `
+      <b>${L("Set")} ${s.setIndex}</b>
+      <div>
+        <label>${L("Weight")} (${L("Units")}):</label>
+        <input type="number" step="2.5" value="${s.weight}" onchange="updateSet(${workoutIndex},${si},'weight',this.value)">
+      </div>
+      <div>
+        <label>${L("Reps")}:</label>
+        <input type="number" min="0" value="${s.reps}" onchange="updateSet(${workoutIndex},${si},'reps',this.value)">
+      </div>
+      <div>
+        <label>${L("RIR")}:</label>
+        <input type="number" min="0" max="6" value="${s.rir}" onchange="updateSet(${workoutIndex},${si},'rir',this.value)">
+      </div>
+      <div style="text-align:right;">
+        <button class="secondary" onclick="suggestNextSet(${workoutIndex},${si})">${L("Suggestion")}</button>
+        <button class="danger" onclick="removeSet(${workoutIndex},${si})">${L("Remove")}</button>
+      </div>
+    `;
+    setsDiv.appendChild(row);
+  });
+}
+
+function updateSet(workoutIndex, setIndex, field, value){
+  const v = Number(value);
+  const plan = state.todayPlan;
+  plan.workout[workoutIndex].sets[setIndex][field] = isNaN(v) ? 0 : v;
+  saveState();
+  updateCoach(workoutIndex);
+}
+
+// set operations
+function addSet(workoutIndex){
+  const w = state.todayPlan.workout[workoutIndex];
+  const last = w.sets[w.sets.length-1];
+  w.sets.push({ setIndex: w.sets.length+1, weight:last.weight, reps:0, rir:last.rir });
+  saveState();
+  renderWorkout();
+}
+function removeSet(workoutIndex, setIndex){
+  const w = state.todayPlan.workout[workoutIndex];
+  w.sets.splice(setIndex, 1);
+  w.sets.forEach((s,i)=> s.setIndex=i+1);
+  saveState();
+  renderWorkout();
+}
+
+// coach panels
+function coachSummaryText(workoutIndex, extraLine=""){
+  const plan = state.todayPlan;
+  const w = plan.workout[workoutIndex];
+  const ex = exercises.find(e=>e.id===w.exerciseId);
+
+  // Estimate stimulus preview from filled sets
+  const stim = initZeroMap();
+  w.sets.forEach(s=>{
+    if(!s.reps || s.reps<=0) return;
+    const setStimulus = 1.0 * effortMultiplierFromRIR(s.rir);
+    Object.keys(ex.muscles).forEach(m=>{
+      stim[m] += setStimulus * (ex.muscles[m]||0);
+    });
+  });
+
+  const target = w.primaryTarget;
+  const targetStim = stim[target] || 0;
+  const f = state.fatigue[target] || 0;
+  const pen = fatiguePenalty(target);
+
+  const lines = [];
+  lines.push(`<b>${L("Suggestion")}:</b> fatigue penalty <b>${pen}</b> • fatigue(${target}) <b>${Math.round(f)}%</b> • est. stimulus(${target}) <b>${targetStim.toFixed(2)}</b>`);
+  if(extraLine) lines.push(`<span class="hint">${extraLine}</span>`);
+  return lines.join("<br>");
+}
+function updateCoach(workoutIndex){
+  const el = document.getElementById(`coach_${workoutIndex}`);
+  if(!el) return;
+  el.innerHTML = coachSummaryText(workoutIndex);
+}
+
+function suggestNextSet(workoutIndex, setIndex){
+  const plan = state.todayPlan;
+  const w = plan.workout[workoutIndex];
+  const s = w.sets[setIndex];
+
+  const delta = suggestWeightChange(s.weight, s.reps, s.rir, w.repsTarget);
+  const adjusted = Math.round(delta * fatiguePenalty(w.primaryTarget));
+
+  const next = setIndex + 1;
+  if(w.sets[next]){
+    w.sets[next].weight = Math.max(0, w.sets[next].weight + adjusted);
+  }
+
+  saveState();
+  renderWorkout();
+
+  const coach = document.getElementById(`coach_${workoutIndex}`);
+  coach.innerHTML = coachSummaryText(workoutIndex, `${L("Applied")} ${adjusted>=0?"+":""}${adjusted}${L("Units")} → next set`);
+}
+
+// log exercise
+function logExercise(workoutIndex){
+  const plan = state.todayPlan;
+  const w = plan.workout[workoutIndex];
+  const ex = exercises.find(e=>e.id===w.exerciseId);
+
+  // learning: update last/best based on completed sets
+  w.sets.forEach(s=>{
+    applyLearning(w.exerciseId, s.weight, s.reps, s.rir, w.repsTarget);
+  });
+
+  // fatigue + weekly volume
+  logExerciseToFatigue(ex, w.sets);
+
+  saveState();
+  renderAll();
+}
+
+// =====================================================
+//  Volume UI
+// =====================================================
+function renderVolume(){
+  ensureWeek();
+  const days = Number(document.getElementById("daysPerWeek").value);
+  const style = document.getElementById("style").value;
+  const targets = volumeTargets(style, days);
+
+  let html = "";
+  muscleKeys.forEach(m=>{
+    const done = state.weekVolume.volume[m] || 0;
+    const tgt = targets[m] || 0;
+    const pct = tgt>0 ? Math.min(100, Math.round((done/tgt)*100)) : 0;
+
+    let color = "var(--blue)";
+    if(pct < 60) color = "var(--warn)";
+    if(pct < 35) color = "var(--bad)";
+    if(pct >= 100) color = "var(--accent)";
+
+    html += `
+      <div style="margin:8px 0;">
+        <div style="display:flex; justify-content:space-between;">
+          <span><b>${m}</b> — ${done.toFixed(1)} / ${tgt} sets-eq</span>
+          <span class="small">${pct}%</span>
+        </div>
+        <div class="bar"><div style="width:${pct}%; background:${color};"></div></div>
+      </div>
+    `;
+  });
+
+  document.getElementById("volumeDisplay").innerHTML = html;
+}
+
+// =====================================================
+//  Fatigue UI
+// =====================================================
+function displayFatigue(){
+  const display = document.getElementById("fatigueDisplay");
+
+  let html = "";
+  muscleKeys.forEach(m=>{
+    const f = state.fatigue[m] || 0;
+    const r = readinessForMuscle(m);
+    const label = readinessLabel(r);
+
+    let barColor = "var(--blue)";
+    if(r < 45) barColor = "var(--bad)";
+    else if(r < 70) barColor = "var(--warn)";
+    else barColor = "var(--accent)";
+
+    html += `
+      <div style="margin:8px 0;">
+        <div style="display:flex; justify-content:space-between;">
+          <span><b>${m}</b> — fatigue: ${Math.round(f)}% • readiness: <span class="${label.cls}">${Math.round(r)}%</span></span>
+          <span class="small">${label.text}</span>
+        </div>
+        <div class="bar"><div style="width:${Math.round(r)}%; background:${barColor};"></div></div>
+      </div>
+    `;
+  });
+
+  display.innerHTML = html;
+}
+
+// =====================================================
+//  Settings persistence
+// =====================================================
+function loadSettingsToUI(){
+  document.getElementById("language").value = state.settings.language || "en";
+  document.getElementById("equipment").value = state.settings.equipment || "full";
+  document.getElementById("style").value = state.settings.style || "hybrid";
+  document.getElementById("daysPerWeek").value = String(state.settings.daysPerWeek || 5);
+}
+function saveSettings(){
+  state.settings.language = document.getElementById("language").value;
+  state.settings.equipment = document.getElementById("equipment").value;
+  state.settings.style = document.getElementById("style").value;
+  state.settings.daysPerWeek = Number(document.getElementById("daysPerWeek").value);
+  saveState();
+}
+
+// =====================================================
+//  Reset
+// =====================================================
+function resetAll(){
+  if(!confirm("Reset all saved data (fatigue, weights, volume, plan)?")) return;
+  state = defaultState();
+  saveState();
+  loadSettingsToUI();
+  buildTodayPlan(true);
+}
+
+// =====================================================
+//  Master render
+// =====================================================
+function renderAll(){
+  refreshUI();
+  renderHeaderInfo();
+  renderWorkout();
+  displayFatigue();
+  renderVolume();
+}
+
+// =====================================================
+//  Init
+// =====================================================
+loadSettingsToUI();
+buildTodayPlan(false);
+renderAll();
+</script>
+
+</body>
+</html>
